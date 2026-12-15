@@ -19,8 +19,10 @@ export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'All' | MemoryCategory>('All');
+  const [yearFilter, setYearFilter] = useState<string>('All');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [viewMode, setViewMode] = useState<'timeline' | 'contact'>('timeline');
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const [composerOpen, setComposerOpen] = useState(false);
@@ -59,11 +61,31 @@ export const App: React.FC = () => {
     setTimeout(() => setStatusNote(null), 2600);
   };
 
+  const availableYears = useMemo(() => {
+    const years = new Set(memories.map((m) => m.date.slice(0, 4)).filter(Boolean));
+    return ['All', ...Array.from(years).sort((a, b) => b.localeCompare(a))];
+  }, [memories]);
+
+  const archiveStats = useMemo(() => {
+    const photos = memories.filter((m) => Boolean(m.imageDataUrl)).length;
+    const favorites = memories.filter((m) => m.favorite).length;
+    const approxBytes = new Blob([JSON.stringify(memories)]).size;
+    const approxKb = Math.max(1, Math.round(approxBytes / 1024));
+    return {
+      total: memories.length,
+      photos,
+      favorites,
+      years: Math.max(0, availableYears.length - 1),
+      approxKb
+    };
+  }, [memories, availableYears]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return memories
       .filter((m) => {
         if (categoryFilter !== 'All' && m.category !== categoryFilter) return false;
+        if (yearFilter !== 'All' && !m.date.startsWith(yearFilter)) return false;
         if (favoritesOnly && !m.favorite) return false;
         if (!q) return true;
         return (
@@ -78,7 +100,7 @@ export const App: React.FC = () => {
           ? b.date.localeCompare(a.date) || b.createdAt - a.createdAt
           : a.date.localeCompare(b.date) || a.createdAt - b.createdAt
       );
-  }, [memories, search, categoryFilter, favoritesOnly, sortOrder]);
+  }, [memories, search, categoryFilter, yearFilter, favoritesOnly, sortOrder]);
 
   const chronologicalForScrubber = useMemo(
     () =>
@@ -87,6 +109,10 @@ export const App: React.FC = () => {
       ),
     [filtered]
   );
+
+  const readingIndex = readingMemory
+    ? filtered.findIndex((m) => m.id === readingMemory.id)
+    : -1;
 
   const handleSaveMemory = async (entry: MemoryEntry) => {
     await putMemory(entry);
@@ -205,6 +231,25 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      <section className="stats-strip" aria-label="Archive Statistics">
+        <div className="stat-box">
+          <span>MEMORIES</span>
+          <strong>{archiveStats.total}</strong>
+        </div>
+        <div className="stat-box">
+          <span>PHOTOS</span>
+          <strong>{archiveStats.photos}</strong>
+        </div>
+        <div className="stat-box">
+          <span>FAVORITES</span>
+          <strong>{archiveStats.favorites}</strong>
+        </div>
+        <div className="stat-box">
+          <span>LOCAL FOOTPRINT</span>
+          <strong>{archiveStats.approxKb} KB</strong>
+        </div>
+      </section>
+
       {statusNote && (
         <div className="toast-status" role="status">
           {statusNote}
@@ -241,6 +286,21 @@ export const App: React.FC = () => {
         </div>
 
         <div className="filter-right">
+          {availableYears.length > 2 && (
+            <select
+              className="sort-select"
+              value={yearFilter}
+              aria-label="Filter by year"
+              onChange={(e) => setYearFilter(e.target.value)}
+            >
+              {availableYears.map((y) => (
+                <option key={y} value={y}>
+                  {y === 'All' ? 'All Years' : y}
+                </option>
+              ))}
+            </select>
+          )}
+
           <button
             type="button"
             className={`filter-chip ${favoritesOnly ? 'is-active' : ''}`}
@@ -248,6 +308,7 @@ export const App: React.FC = () => {
           >
             ★ Favorites
           </button>
+
           <select
             className="sort-select"
             value={sortOrder}
@@ -257,10 +318,27 @@ export const App: React.FC = () => {
             <option value="newest">Newest First</option>
             <option value="oldest">Chronological</option>
           </select>
+
+          <div className="view-toggle" role="group" aria-label="View Mode">
+            <button
+              type="button"
+              className={`filter-chip ${viewMode === 'timeline' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('timeline')}
+            >
+              Timeline
+            </button>
+            <button
+              type="button"
+              className={`filter-chip ${viewMode === 'contact' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('contact')}
+            >
+              Contact Sheet
+            </button>
+          </div>
         </div>
       </section>
 
-      <main className="timeline-feed">
+      <main className={viewMode === 'timeline' ? 'timeline-feed' : 'contact-grid'}>
         {loading ? (
           <div className="empty-state">Loading local archive...</div>
         ) : filtered.length === 0 ? (
@@ -272,13 +350,14 @@ export const App: React.FC = () => {
               onClick={() => {
                 setSearch('');
                 setCategoryFilter('All');
+                setYearFilter('All');
                 setFavoritesOnly(false);
               }}
             >
               Reset Filters
             </button>
           </div>
-        ) : (
+        ) : viewMode === 'timeline' ? (
           filtered.map((entry) => (
             <article
               key={entry.id}
@@ -321,6 +400,34 @@ export const App: React.FC = () => {
               )}
             </article>
           ))
+        ) : (
+          filtered.map((entry, idx) => (
+            <article
+              key={entry.id}
+              ref={(el) => {
+                cardRefs.current[entry.id] = el;
+              }}
+              className={`contact-card ${activeId === entry.id ? 'is-highlighted' : ''}`}
+              onClick={() => {
+                setActiveId(entry.id);
+                setReadingMemory(entry);
+              }}
+            >
+              <div className="contact-frame-bar">
+                <span>FRAME {String(idx + 1).padStart(2, '0')}</span>
+                <span>{entry.date}</span>
+              </div>
+              {entry.imageDataUrl && (
+                <div className="contact-img-wrap">
+                  <img src={entry.imageDataUrl} alt={entry.title} loading="lazy" />
+                </div>
+              )}
+              <div className="contact-meta">
+                <h3>{entry.title}</h3>
+                <span className="category-badge">{entry.category}</span>
+              </div>
+            </article>
+          ))
         )}
       </main>
 
@@ -343,6 +450,22 @@ export const App: React.FC = () => {
       {readingMemory && (
         <ReaderModal
           memory={readingMemory}
+          hasPrev={readingIndex > 0}
+          hasNext={readingIndex >= 0 && readingIndex < filtered.length - 1}
+          onPrev={() => {
+            if (readingIndex > 0) {
+              const prevEntry = filtered[readingIndex - 1];
+              setActiveId(prevEntry.id);
+              setReadingMemory(prevEntry);
+            }
+          }}
+          onNext={() => {
+            if (readingIndex >= 0 && readingIndex < filtered.length - 1) {
+              const nextEntry = filtered[readingIndex + 1];
+              setActiveId(nextEntry.id);
+              setReadingMemory(nextEntry);
+            }
+          }}
           onClose={() => setReadingMemory(null)}
           onEdit={(m) => {
             setReadingMemory(null);

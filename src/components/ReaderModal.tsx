@@ -1,8 +1,12 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import type { MemoryEntry } from '../types/memory';
 
 interface ReaderModalProps {
   memory: MemoryEntry;
+  hasPrev: boolean;
+  hasNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
   onClose: () => void;
   onEdit: (memory: MemoryEntry) => void;
   onDelete: (id: string) => void;
@@ -11,11 +15,24 @@ interface ReaderModalProps {
 
 export const ReaderModal: React.FC<ReaderModalProps> = ({
   memory,
+  hasPrev,
+  hasNext,
+  onPrev,
+  onNext,
   onClose,
   onEdit,
   onDelete,
   onToggleFavorite
 }) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' && hasPrev) onPrev();
+      else if (e.key === 'ArrowRight' && hasNext) onNext();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hasPrev, hasNext, onPrev, onNext]);
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={memory.title}>
       <article className="reader-sheet">
@@ -25,9 +42,29 @@ export const ReaderModal: React.FC<ReaderModalProps> = ({
             <span className="category-badge">{memory.category}</span>
             <span className="mono-muted">{memory.location}</span>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
+          <div className="reader-nav-group">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!hasPrev}
+              onClick={onPrev}
+              aria-label="Previous memory"
+            >
+              ← Prev
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!hasNext}
+              onClick={onNext}
+              aria-label="Next memory"
+            >
+              Next →
+            </button>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+              ✕
+            </button>
+          </div>
         </div>
 
         {memory.imageDataUrl && (

@@ -25,11 +25,16 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
   const [reflection, setReflection] = useState(initial?.reflection ?? '');
   const [tagsRaw, setTagsRaw] = useState(initial?.tags.join(', ') ?? '');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(initial?.imageDataUrl ?? null);
+  const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('Please select an image file (PNG, JPG, WebP, GIF).');
+      return;
+    }
     setError(null);
     try {
       const compressed = await compressImageFile(file);
@@ -152,8 +157,20 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
           </label>
 
           <div className="field">
-            <span>Photo (Stored locally in IndexedDB)</span>
-            <div className="upload-row">
+            <span>Photo (Drag &amp; drop or browse · Stored locally in IndexedDB)</span>
+            <div
+              className={`dropzone ${dragOver ? 'is-over' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                void handleFile(e.dataTransfer.files?.[0]);
+              }}
+            >
               <input
                 type="file"
                 accept="image/*"
